@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { memo, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, formatValue, label, type Value } from "./api";
 
@@ -9,17 +9,20 @@ const STATE_TEXT: Record<string, string> = {
   carried_over: "Carried over",
 };
 
-export function ValueCard({
+// Memoised: highlighting one card must not re-render every other card.
+export const ValueCard = memo(function ValueCard({
   v,
   readOnly,
   active,
-  onFocus,
+  onHover,
+  onSelect,
   onReviewed,
 }: {
   v: Value;
   readOnly: boolean;
   active: boolean;
-  onFocus: () => void;
+  onHover: (id: string) => void;
+  onSelect: (id: string) => void;
   onReviewed: () => void;
 }) {
   const [correcting, setCorrecting] = useState(false);
@@ -45,9 +48,10 @@ export function ValueCard({
     <article
       id={`value-${v.id}`}
       className={`value-card state-${v.reviewState} ${active ? "active" : ""} ${isGap ? "gap" : ""}`}
-      onMouseEnter={onFocus}
-      onFocusCapture={onFocus}
-      onClick={onFocus}
+      // pointermove, not mouseenter: a card scrolling under a still pointer doesn't count.
+      onPointerMove={active ? undefined : () => onHover(v.id)}
+      onFocusCapture={() => onSelect(v.id)}
+      onClick={() => onSelect(v.id)}
     >
       <header>
         <span className="field">{label(v.field)}</span>
@@ -134,4 +138,4 @@ export function ValueCard({
       {review.error && <div className="error small">{review.error.message}</div>}
     </article>
   );
-}
+});
