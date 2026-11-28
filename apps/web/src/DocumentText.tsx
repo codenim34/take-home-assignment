@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import type { Value } from "./api";
 
 /** The parsed text of THIS version, with every quote marked and the active one emphasised. */
-export function DocumentText({
+export const DocumentText = memo(function DocumentText({
   text,
   values,
   activeId,
@@ -28,7 +28,7 @@ export function DocumentText({
     const margin = 24;
     if (m.top >= b.top + margin && m.bottom <= b.bottom - margin) return; // already visible
     const target = box.scrollTop + (m.top - b.top) - (b.height - m.height) / 2;
-    box.scrollTo({ top: Math.max(0, target) });
+    box.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   }, [activeId]);
 
   const pieces = useMemo(() => {
@@ -80,4 +80,4 @@ export function DocumentText({
       </div>
     </aside>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, isActive, type DocumentDetail, type Value } from "./api";
 import { ProgressBar, Skeleton, StatusBadge } from "./components";
@@ -15,19 +15,45 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
     refetchInterval: (q) => (isActive(q.state.data?.version.status) ? 2000 : false),
   });
   const [activeId, setActiveId] = useState<string | null>(null);
+  // null = pick automatically: the review queue while anything is pending.
+  const [tab, setTab] = useState<"todo" | "done" | null>(null);
 
-  const refresh = () => {
+  // While the page is scrolling, cards slide under a resting pointer and the
+  // browser reports that as hovering. Acting on it re-rendered the screen and
+  // scrolled the text panel on every card that passed, which made the scroll
+  // stutter. Only a pointer the user actually moves selects a card.
+  const scrollingUntil = useRef(0);
+  useEffect(() => {
+    const onScroll = () => {
+      scrollingUntil.current = performance.now() + 200;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  const hoverValue = useCallback((valueId: string) => {
+    if (performance.now() < scrollingUntil.current) return;
+    setActiveId(valueId);
+  }, []);
+  const selectValue = useCallback((valueId: string) => setActiveId(valueId), []);
+
+  const refresh = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["document", id] });
     qc.invalidateQueries({ queryKey: ["documents"] });
-  };
+  }, [qc, id]);
   const retry = useMutation({ mutationFn: () => api.retry(id), onSuccess: refresh });
 
-  // A click on a quote in the text selects its value; bring that card into view
-  // only if it is off screen ("nearest" never scrolls a visible card).
-  const pickFromText = (valueId: string) => {
+  const valuesRef = useRef<Value[]>([]);
+  valuesRef.current = doc.data?.values ?? [];
+  const pickFromText = useCallback((valueId: string) => {
+    // The quote may belong to a value on the other tab: switch to that tab first.
+    if (!document.getElementById(`value-${valueId}`)) {
+      const val = valuesRef.current.find((x) => x.id === valueId);
+      if (val) setTab(val.reviewState === "pending" ? "todo" : "done");
+    }
     setActiveId(valueId);
-    document.getElementById(`value-${valueId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  };
+    // Bring the card into view only if it is off screen ("nearest" never scrolls a visible card).
+    requestAnimationFrame(() => document.getElementById(`value-${valueId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }, []);
 
   if (doc.isLoading) return <DocumentSkeleton />;
   if (doc.error)
@@ -45,6 +71,7 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
     .filter((x) => x.reviewState === "pending")
     .sort((a, b) => rank(a) - rank(b));
   const done = d.values.filter((x) => x.reviewState !== "pending");
+  const currentTab = tab ?? (needs.length > 0 || done.length === 0 ? "todo" : "done");
   const lastExtracted = [...d.versions].reverse().find((x) => x.status === "extracted" && x.version !== v.version);
 
   return (
@@ -112,28 +139,47 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
           </div>
           <div className="review-grid">
             <div className="values-col">
-              {v.isCurrent && (
-                <section className="section" aria-label="Needs your review">
-                  <h2 className={`section-head ${needs.length ? "attention" : ""}`}>
-                    Needs your review <span className="count">{needs.length}</span>
-                  </h2>
-                  {needs.length === 0 && (
-                    <p className="empty">
-                      <span aria-hidden>✓</span> Nothing left to review in this version.
-                    </p>
-                  )}
-                  {needs.map((x) => (
-                    <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onFocus={() => setActiveId(x.id)} onReviewed={refresh} />
-                  ))}
-                </section>
-              )}
-              {(v.isCurrent ? done : d.values).length > 0 && (
-                <section className="section" aria-label={v.isCurrent ? "Reviewed" : "Values"}>
+              {v.isCurrent ? (
+                <>
+                  <div className="tabs" role="tablist" aria-label="Values">
+                    <button
+                      role="tab"
+                      aria-selected={currentTab === "todo"}
+                      className={`tab ${currentTab === "todo" ? "selected" : ""} ${needs.length ? "attention" : ""}`}
+                      onClick={() => setTab("todo")}
+                    >
+                      Needs review <span className="count">{needs.length}</span>
+                    </button>
+                    <button role="tab" aria-selected={currentTab === "done"} className={`tab ${currentTab === "done" ? "selected" : ""}`} onClick={() => setTab("done")}>
+                      Reviewed <span className="count">{done.length}</span>
+                    </button>
+                  </div>
+                  <section role="tabpanel" aria-label={currentTab === "todo" ? "Needs review" : "Reviewed"}>
+                    {currentTab === "todo" && needs.length === 0 && (
+                      <div className="empty">
+                        <span>
+                          <span aria-hidden>✓</span> Nothing left to review in this version.
+                        </span>
+                        {done.length > 0 && (
+                          <button className="ghost" onClick={() => setTab("done")}>
+                            See reviewed values
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {currentTab === "done" && done.length === 0 && <div className="empty neutral">Nothing reviewed yet. Approved and corrected values move here.</div>}
+                    {(currentTab === "todo" ? needs : done).map((x) => (
+                      <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onHover={hoverValue} onSelect={selectValue} onReviewed={refresh} />
+                    ))}
+                  </section>
+                </>
+              ) : (
+                <section aria-label="Values">
                   <h2 className="section-head">
-                    {v.isCurrent ? "Reviewed" : "Values"} <span className="count">{v.isCurrent ? done.length : d.values.length}</span>
+                    Values <span className="count">{d.values.length}</span>
                   </h2>
-                  {(v.isCurrent ? done : d.values).map((x) => (
-                    <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onFocus={() => setActiveId(x.id)} onReviewed={refresh} />
+                  {d.values.map((x) => (
+                    <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onHover={hoverValue} onSelect={selectValue} onReviewed={refresh} />
                   ))}
                 </section>
               )}
