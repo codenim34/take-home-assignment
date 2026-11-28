@@ -5,6 +5,7 @@ import { ProgressBar, Skeleton, StatusBadge } from "./components";
 import { ValueCard } from "./ValueCard";
 import { DocumentText } from "./DocumentText";
 import { NewVersionUpload, RunLog, VersionPicker } from "./VersionControls";
+import { VersionTable } from "./VersionTable";
 
 export function DocumentView({ id, version }: { id: string; version?: number }) {
   const qc = useQueryClient();
@@ -186,9 +187,10 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
             </div>
             <DocumentText text={d.parsedText ?? ""} values={d.values} activeId={activeId} onPick={pickFromText} />
           </div>
-          <RunLog id={id} version={v.version} />
         </>
       )}
+      {d.versions.some((x) => x.status === "extracted") && <VersionTable key={`${id}-${v.version}`} d={d} />}
+      {v.status === "extracted" && <RunLog id={id} version={v.version} />}
     </div>
   );
 }
