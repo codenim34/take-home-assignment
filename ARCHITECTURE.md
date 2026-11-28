@@ -252,7 +252,7 @@ sequenceDiagram
 
 | Event | What saves us |
 |---|---|
-| Upload while Redis is down | Version is already `queued` in Postgres; the reconciler enqueues it within 10s |
+| Upload while Redis is down | Version is already `queued` in Postgres; the reconciler enqueues it on its first sweep (every 10s) after Redis is back |
 | `docker compose restart` | `SIGTERM` → in-flight runs `releaseForShutdown` (attempt refunded); startup reconcile re-enqueues |
 | Worker `SIGKILL` | Lease stops being renewed. On restart, `expireOrphanedLeases` by `worker_id` makes recovery immediate; other workers pick it up when the lease expires |
 | Redis `FLUSHALL` | Reconciler re-enqueues every due `queued` version from Postgres |
@@ -375,7 +375,7 @@ Key invariants:
 |---|---|---|
 | **Ports & Adapters (Hexagonal)** | `core/ports.ts`; adapters in `db`, `queue`, `extraction` | The business flow can be tested and reasoned about without infrastructure |
 | **Strategy** | `FIELD_TYPES` (`normalize`, `isStatedIn`, `equals`, `promptHint` per type); `Extractor` per provider | Behaviour that varies by type or provider lives in one object each, not in `switch` statements |
-| **Template Method** | `StructuredExtractor` | The fixed skeleton (prompt, schema, missing key, abort, JSON parse, zod validation) is written once. Providers only implement `send` and `toLlmError` |
+| **Template Method** | `StructuredExtractor` | The fixed skeleton (prompt, schema, missing key, abort, JSON parse, zod validation) is written once. Providers only implement `describeRequest` and `send`, and override `toLlmError` to map their SDK's errors |
 | **Registry + Factory** | `extraction/registry.ts` (`registerProvider`, `createExtractor`) | `LLM_PROVIDER` selects a provider without a growing `switch` |
 | **Decorator** | `BestEffortQueue` wraps any `JobQueue` | Adds a timeout and swallows errors without changing callers or the BullMQ adapter |
 | **Repository** | `db/repositories/*` | SQL is kept behind intention-revealing functions |
