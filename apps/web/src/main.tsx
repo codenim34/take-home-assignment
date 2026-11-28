@@ -23,14 +23,22 @@ function useHashRoute() {
 
 function App() {
   const route = useHashRoute();
+  const routeKey = route ? route.id : "";
+  // Hash navigation keeps the old scroll offset; a new screen should start at the top.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [routeKey]);
   return (
     <div className="app">
       <header className="topbar">
         <a href="#/" className="brand">
+          <span className="brand-mark" aria-hidden>
+            D
+          </span>
           Document review
         </a>
       </header>
-      <main>{route ? <DocumentView id={route.id} version={route.version} /> : <DocumentList />}</main>
+      <main>{route ? <DocumentView key={`${route.id}@${route.version ?? "current"}`} id={route.id} version={route.version} /> : <DocumentList />}</main>
     </div>
   );
 }

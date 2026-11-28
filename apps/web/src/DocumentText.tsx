@@ -13,9 +13,22 @@ export function DocumentText({
   activeId: string | null;
   onPick: (id: string) => void;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLElement>(null);
+
+  // Bring the active quote into view by scrolling ONLY this panel. scrollIntoView()
+  // would also scroll the page, which yanked the reviewer around whenever the
+  // mouse passed over a value card while they were scrolling.
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const box = scroller.current;
+    const mark = activeRef.current;
+    if (!box || !mark) return;
+    const b = box.getBoundingClientRect();
+    const m = mark.getBoundingClientRect();
+    const margin = 24;
+    if (m.top >= b.top + margin && m.bottom <= b.bottom - margin) return; // already visible
+    const target = box.scrollTop + (m.top - b.top) - (b.height - m.height) / 2;
+    box.scrollTo({ top: Math.max(0, target) });
   }, [activeId]);
 
   const pieces = useMemo(() => {
@@ -35,25 +48,36 @@ export function DocumentText({
     return out;
   }, [text, values]);
 
+  const quoteCount = pieces.filter((p) => p.id).length;
+
   return (
-    <aside className="doc-text">
-      <h2>Document text</h2>
-      <pre>
-        {pieces.map((p, i) =>
-          p.id ? (
-            <mark
-              key={i}
-              ref={p.id === activeId ? activeRef : undefined}
-              className={p.id === activeId ? "active" : ""}
-              onClick={() => onPick(p.id!)}
-            >
-              {p.text}
-            </mark>
-          ) : (
-            <span key={i}>{p.text}</span>
-          ),
+    <aside className="card doc-panel" aria-label="Document text">
+      <div className="doc-panel-head">
+        <h2>Document text</h2>
+        {quoteCount > 0 && (
+          <span className="legend">
+            <i /> {quoteCount} quoted {quoteCount === 1 ? "passage" : "passages"}
+          </span>
         )}
-      </pre>
+      </div>
+      <div className="doc-scroll" ref={scroller} tabIndex={0}>
+        <pre>
+          {pieces.map((p, i) =>
+            p.id ? (
+              <mark
+                key={i}
+                ref={p.id === activeId ? activeRef : undefined}
+                className={p.id === activeId ? "active" : ""}
+                onClick={() => onPick(p.id!)}
+              >
+                {p.text}
+              </mark>
+            ) : (
+              <span key={i}>{p.text}</span>
+            ),
+          )}
+        </pre>
+      </div>
     </aside>
   );
 }

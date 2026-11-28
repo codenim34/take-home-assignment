@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, isActive, type DocumentDetail, type Value } from "./api";
-import { ProgressBar, StatusBadge } from "./components";
+import { ProgressBar, Skeleton, StatusBadge } from "./components";
 import { ValueCard } from "./ValueCard";
 import { DocumentText } from "./DocumentText";
 import { NewVersionUpload, RunLog, VersionPicker } from "./VersionControls";
@@ -22,8 +22,21 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
   };
   const retry = useMutation({ mutationFn: () => api.retry(id), onSuccess: refresh });
 
-  if (doc.isLoading) return <p className="page muted">Loading…</p>;
-  if (doc.error) return <p className="page error">Could not load document: {doc.error.message}</p>;
+  // A click on a quote in the text selects its value; bring that card into view
+  // only if it is off screen ("nearest" never scrolls a visible card).
+  const pickFromText = (valueId: string) => {
+    setActiveId(valueId);
+    document.getElementById(`value-${valueId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  if (doc.isLoading) return <DocumentSkeleton />;
+  if (doc.error)
+    return (
+      <div className="page">
+        <Crumbs />
+        <div className="banner danger">Could not load document: {doc.error.message}</div>
+      </div>
+    );
   const d = doc.data!;
   const v = d.version;
   const readOnly = !v.isCurrent || v.status !== "extracted";
@@ -36,22 +49,22 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
 
   return (
     <div className="page">
-      <a href="#/" className="back">
-        ← All documents
-      </a>
+      <Crumbs title={d.document.title} />
       <div className="page-head">
         <div>
           <h1>{d.document.title}</h1>
           <div className="meta">
             <StatusBadge status={v.status} />
             <VersionPicker d={d} />
-            <span className="muted">{d.document.type.replace("_", " ")}</span>
-            <a href={api.fileUrl(id, v.version)} target="_blank" rel="noreferrer">
-              View PDF
-            </a>
+            <span className="muted type">{d.document.type.replace("_", " ")}</span>
           </div>
         </div>
-        {v.isCurrent && <NewVersionUpload id={id} onDone={refresh} />}
+        <div className="head-actions">
+          <a className="btn-link" href={api.fileUrl(id, v.version)} target="_blank" rel="noreferrer">
+            View PDF ↗
+          </a>
+          {v.isCurrent && <NewVersionUpload id={id} onDone={refresh} />}
+        </div>
       </div>
 
       {!v.isCurrent && (
@@ -93,31 +106,39 @@ export function DocumentView({ id, version }: { id: string; version?: number }) 
 
       {v.status === "extracted" && (
         <>
-          <div className="summary">
+          <div className="card summary">
             <ProgressBar p={d.progress} />
             <SummaryCounts d={d} />
           </div>
           <div className="review-grid">
-            <section>
+            <div className="values-col">
               {v.isCurrent && (
-                <>
-                  <h2>
+                <section className="section" aria-label="Needs your review">
+                  <h2 className={`section-head ${needs.length ? "attention" : ""}`}>
                     Needs your review <span className="count">{needs.length}</span>
                   </h2>
-                  {needs.length === 0 && <p className="empty">Nothing left to review in this version.</p>}
+                  {needs.length === 0 && (
+                    <p className="empty">
+                      <span aria-hidden>✓</span> Nothing left to review in this version.
+                    </p>
+                  )}
                   {needs.map((x) => (
                     <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onFocus={() => setActiveId(x.id)} onReviewed={refresh} />
                   ))}
-                </>
+                </section>
               )}
-              <h2>
-                {v.isCurrent ? "Reviewed" : "Values"} <span className="count">{v.isCurrent ? done.length : d.values.length}</span>
-              </h2>
-              {(v.isCurrent ? done : d.values).map((x) => (
-                <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onFocus={() => setActiveId(x.id)} onReviewed={refresh} />
-              ))}
-            </section>
-            <DocumentText text={d.parsedText ?? ""} values={d.values} activeId={activeId} onPick={setActiveId} />
+              {(v.isCurrent ? done : d.values).length > 0 && (
+                <section className="section" aria-label={v.isCurrent ? "Reviewed" : "Values"}>
+                  <h2 className="section-head">
+                    {v.isCurrent ? "Reviewed" : "Values"} <span className="count">{v.isCurrent ? done.length : d.values.length}</span>
+                  </h2>
+                  {(v.isCurrent ? done : d.values).map((x) => (
+                    <ValueCard key={x.id} v={x} readOnly={readOnly} active={activeId === x.id} onFocus={() => setActiveId(x.id)} onReviewed={refresh} />
+                  ))}
+                </section>
+              )}
+            </div>
+            <DocumentText text={d.parsedText ?? ""} values={d.values} activeId={activeId} onPick={pickFromText} />
           </div>
           <RunLog id={id} version={v.version} />
         </>
@@ -145,10 +166,50 @@ function SummaryCounts({ d }: { d: DocumentDetail }) {
   return (
     <div className="counts">
       {items.map(([cls, n, text]) => (
-        <span key={cls} className={`chip ${cls}`}>
+        <span key={cls} className={`chip ${cls} ${n === 0 ? "zero" : ""}`}>
+          <span className="dot" aria-hidden />
           {n} {text}
         </span>
       ))}
+    </div>
+  );
+}
+
+function Crumbs({ title }: { title?: string }) {
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      <a href="#/">Documents</a>
+      {title && (
+        <>
+          <span aria-hidden>/</span>
+          <span className="current">{title}</span>
+        </>
+      )}
+    </nav>
+  );
+}
+
+function DocumentSkeleton() {
+  return (
+    <div className="page" aria-busy>
+      <Crumbs />
+      <div className="skeleton" style={{ height: 26, width: "min(420px, 80%)", marginBottom: 14 }} />
+      <div className="skeleton" style={{ height: 18, width: 220, marginBottom: 24 }} />
+      <div className="card summary">
+        <Skeleton lines={1} />
+      </div>
+      <div className="review-grid">
+        <div className="values-col">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="value-card">
+              <Skeleton lines={3} />
+            </div>
+          ))}
+        </div>
+        <div className="card doc-panel" style={{ padding: 16 }}>
+          <Skeleton lines={10} />
+        </div>
+      </div>
     </div>
   );
 }

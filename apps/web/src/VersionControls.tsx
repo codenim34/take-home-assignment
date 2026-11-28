@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type DocumentDetail } from "./api";
+import { Skeleton } from "./components";
 
 /** Version switching, new-version upload and the per-version run log. */
 
@@ -38,7 +39,13 @@ export function NewVersionUpload({ id, onDone }: { id: string; onDone: () => voi
     <div className="new-version">
       <input ref={input} type="file" accept="application/pdf" hidden onChange={(e) => e.target.files?.[0] && up.mutate(e.target.files[0])} />
       <button onClick={() => input.current?.click()} disabled={up.isPending}>
-        {up.isPending ? "Uploading…" : "Upload new version"}
+        {up.isPending ? (
+          <>
+            <span className="spinner" style={{ marginRight: 0 }} /> Uploading
+          </>
+        ) : (
+          "Upload new version"
+        )}
       </button>
       {up.data?.duplicate && <span className="muted small">Same file as the current version; nothing changed.</span>}
       {up.error && <span className="error small">{up.error.message}</span>}
@@ -50,17 +57,20 @@ export function RunLog({ id, version }: { id: string; version: number }) {
   const [open, setOpen] = useState(false);
   const runs = useQuery({ queryKey: ["runs", id, version], queryFn: () => api.runs(id, version), enabled: open });
   return (
-    <details className="runlog" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="card runlog" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>Extraction runs (prompt and raw LLM response)</summary>
-      {runs.data?.map((r) => (
-        <div key={r.id} className="run">
-          <div>
-            Attempt {r.attempt} · <strong>{r.status}</strong> · {r.model} · {new Date(r.startedAt).toLocaleString()}
-            {r.error && <span className="error"> · {r.error}</span>}
+      <div className="runs">
+        {runs.isLoading && <Skeleton lines={3} />}
+        {runs.data?.map((r) => (
+          <div key={r.id} className="run">
+            <div className="run-meta">
+              Attempt {r.attempt} · <strong>{r.status}</strong> · {r.model} · {new Date(r.startedAt).toLocaleString()}
+              {r.error && <span className="error"> · {r.error}</span>}
+            </div>
+            <pre>{JSON.stringify({ prompt: r.prompt, rawResponse: r.rawResponse }, null, 2)}</pre>
           </div>
-          <pre>{JSON.stringify({ prompt: r.prompt, rawResponse: r.rawResponse }, null, 2)}</pre>
-        </div>
-      ))}
+        ))}
+      </div>
     </details>
   );
 }

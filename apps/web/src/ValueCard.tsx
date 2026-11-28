@@ -42,7 +42,13 @@ export function ValueCard({
   };
 
   return (
-    <article className={`value-card state-${v.reviewState} ${active ? "active" : ""} ${isGap ? "gap" : ""}`} onMouseEnter={onFocus} onClick={onFocus}>
+    <article
+      id={`value-${v.id}`}
+      className={`value-card state-${v.reviewState} ${active ? "active" : ""} ${isGap ? "gap" : ""}`}
+      onMouseEnter={onFocus}
+      onFocusCapture={onFocus}
+      onClick={onFocus}
+    >
       <header>
         <span className="field">{label(v.field)}</span>
         <span className="tags">
@@ -101,7 +107,7 @@ export function ValueCard({
         <div className="review-note">
           {v.reviewState === "carried_over" ? "Review carried over from the previous version: " : ""}
           {v.review.action === "approve" ? "Approved" : "Corrected"} by {v.review.reviewer}
-          {v.review.note ? ` — “${v.review.note}”` : ""}
+          {v.review.note ? `: “${v.review.note}”` : ""}
         </div>
       )}
 
