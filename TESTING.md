@@ -61,7 +61,7 @@ Each row names the automated test that proves the behaviour, and the chaos scena
 |---|---|---|---|---|
 | R1 | Upload returns instantly, never waits for the LLM | `responds immediately with queued, without touching the LLM` | Any upload in `chaos.sh` | `202` with `status: queued` in < 1s |
 | R2 | Upload works while Redis is down | `still accepts the upload when Redis is down (reconciler enqueues it later)` | `docker compose stop redis`, upload, `start redis` | Upload `202`; extracted within ~10s of Redis returning |
-| R3 | `docker compose restart` mid-extraction | `graceful shutdown hands the in-flight run back without spending an attempt` | `chaos.sh restart` | Ends `extracted`; run log shows an `abandoned` run, then a `succeeded` one; attempts not inflated |
+| R3 | `docker compose restart` mid-extraction | `graceful shutdown hands the in-flight run back without spending an attempt` · `a restarted worker recovers its own orphaned runs immediately, without waiting for the lease` | `chaos.sh restart` · `docker compose restart worker` | Ends `extracted`; run log shows an `abandoned` run, then a `succeeded` one. Worker-only restart: attempt refunded. Whole-stack restart: one attempt spent (see 4.1) |
 | R4 | Worker killed (`SIGKILL`) mid-extraction | `a worker killed mid-extraction: lease expires, reconciler re-queues, next run completes` · `a restarted worker recovers its own orphaned runs immediately, without waiting for the lease` | `chaos.sh kill` | Ends `extracted` right after the worker restarts |
 | R5 | Redis `FLUSHALL` | `FLUSHALL on Redis: the reconciler rebuilds the queue from Postgres` | `chaos.sh flush` | Every `queued` version is re-enqueued; nothing is lost |
 | R6 | Idempotency: duplicate jobs, concurrent workers | `is idempotent: concurrent and repeated runs of one version store one set of values` | Scale workers: `docker compose up -d --scale worker=3` | Exactly one value per field; other claims are `not_claimed` |
@@ -91,9 +91,11 @@ LLM_PROVIDER=fake FAKE_LLM_DELAY_MS=8000 docker compose up -d --build
 ### 4.1 Restart (`chaos.sh restart`)
 
 1. Upload; the status is `extracting`.
-2. `docker compose restart` sends `SIGTERM` to the worker. The worker aborts the in-flight LLM call and calls `releaseForShutdown`: the version goes back to `queued` with the attempt refunded, and the run is recorded as `abandoned`.
-3. If Postgres stops first (the whole stack is restarting), the bounded shutdown gives up after 8s. On startup, `expireOrphanedLeases(worker_id)` finds the run still marked `running` under this worker's id and expires it at once.
-4. **Expect:** `status: extracted`. In the UI's run log there is one `abandoned` run, then one `succeeded` run.
+2. `docker compose restart` sends `SIGTERM` to every container at about the same time. The worker aborts the in-flight LLM call and tries `releaseForShutdown`, but Postgres is stopping too, so that write usually cannot land. The bounded shutdown gives up after 8s instead of hanging.
+3. On startup, `expireOrphanedLeases(worker_id)` finds the run still marked `running` under this worker's id and expires it at once. The reconciler re-queues it.
+4. **Expect:** `status: extracted`, attempts = 2. The run log shows `1: abandoned (Lease expired …)` then `2: succeeded`. One attempt is spent, because the stack could not record the hand-back.
+
+To see the graceful path (attempt refunded), restart only the worker while Postgres stays up: `docker compose restart worker`. The worker log says `handed back to the queue on shutdown`, and the document still ends `extracted`.
 
 ### 4.2 Kill (`chaos.sh kill`)
 
